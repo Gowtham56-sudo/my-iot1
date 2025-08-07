@@ -1,19 +1,71 @@
 import React, { useState } from 'react';
-import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TextInput, TouchableOpacity, View, Alert, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
 import { IconSymbol } from '@/components/ui/IconSymbol';
+import { auth, firestore } from '@/config/firebase';
+
+interface UserData {
+  uid: string;
+  name: string;
+  email: string;
+  createdAt: any;
+  lastLoginAt: any;
+}
 
 export default function SignupScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleSignUp = async () => {
-    // Implement Firebase signup here
-    router.replace('/(tabs)');
+    if (!name || !email || !password || !confirmPassword) {
+      Alert.alert('Error', 'Please fill in all fields');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Error', 'Passwords do not match');
+      return;
+    }
+
+    try {
+      setLoading(true);
+      // Create user with email and password
+      const userCredential = await auth().createUserWithEmailAndPassword(email, password);
+      
+      // Update user profile with name
+      await userCredential.user.updateProfile({
+        displayName: name
+      });
+      // Save additional user data to Firestore
+      await firestore()
+        .collection('users')
+        .doc(userCredential.user.uid)
+        .set({
+          name,
+          email,
+          createdAt: firestore.FieldValue.serverTimestamp(),
+        });
+
+      // Navigate to main app
+      router.replace('/(tabs)');
+    } catch (error: any) {
+      let errorMessage = 'An error occurred during sign up';
+      if (error.code === 'auth/email-already-in-use') {
+        errorMessage = 'That email address is already in use';
+      } else if (error.code === 'auth/invalid-email') {
+        errorMessage = 'That email address is invalid';
+      } else if (error.code === 'auth/weak-password') {
+        errorMessage = 'Password should be at least 6 characters';
+      }
+      Alert.alert('Error', errorMessage);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleLogin = () => {
@@ -65,8 +117,16 @@ export default function SignupScreen() {
           placeholderTextColor="#999"
         />
 
-        <TouchableOpacity style={styles.signupButton} onPress={handleSignUp}>
-          <ThemedText style={styles.signupButtonText}>Sign Up</ThemedText>
+        <TouchableOpacity 
+          style={[styles.signupButton, loading && styles.disabledButton]} 
+          onPress={handleSignUp}
+          disabled={loading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <ThemedText style={styles.signupButtonText}>Sign Up</ThemedText>
+          )}
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
@@ -124,5 +184,8 @@ const styles = StyleSheet.create({
   loginButtonText: {
     color: '#007AFF',
     fontSize: 14,
+  },
+  disabledButton: {
+    backgroundColor: '#A0A0A0',
   },
 });

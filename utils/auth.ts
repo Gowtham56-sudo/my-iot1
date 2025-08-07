@@ -1,16 +1,15 @@
 import auth from '@react-native-firebase/auth';
-// @ts-ignore
-const database = require('@react-native-firebase/database').default;
+import firestore from '@react-native-firebase/firestore';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 export const signUpWithEmailPassword = async (name: string, email: string, password: string) => {
   try {
     const userCredential = await auth().createUserWithEmailAndPassword(email, password);
     await userCredential.user.updateProfile({ displayName: name });
-    await database().ref(`users/${userCredential.user.uid}`).set({
+    await firestore().collection('users').doc(userCredential.user.uid).set({
       name,
       email,
-      createdAt: new Date().toISOString(),
+      createdAt: firestore.FieldValue.serverTimestamp(),
     });
     return userCredential.user;
   } catch (error) {
@@ -44,12 +43,12 @@ export const signInWithGoogle = async () => {
     // Sign-in the user with the credential
     const userCredential = await auth().signInWithCredential(googleCredential);
     
-    // Create or update user data in Realtime Database
-    await database().ref(`users/${userCredential.user.uid}`).update({
+    // Create or update user data in Firestore
+    await firestore().collection('users').doc(userCredential.user.uid).set({
       name: userCredential.user.displayName,
       email: userCredential.user.email,
-      lastLoginAt: new Date().toISOString(),
-    });
+      lastLoginAt: firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
     
     return userCredential.user;
   } catch (error) {

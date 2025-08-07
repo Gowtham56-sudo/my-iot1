@@ -1,4 +1,4 @@
-import { database } from '../config/firebase';
+import { firestore } from '../config/firebase';
 
 export interface Device {
   id: string;
@@ -24,27 +24,29 @@ export interface Home {
 }
 
 export const addHome = async (userId: string, name: string) => {
-  const homeRef = database().ref('homes').push();
   const homeData = {
-    id: homeRef.key,
     name,
     userId,
-    createdAt: new Date().toISOString(),
+    createdAt: firestore.FieldValue.serverTimestamp(),
   };
-  await homeRef.set(homeData);
-  return homeData;
+  const homeRef = await firestore().collection('homes').add(homeData);
+  return {
+    id: homeRef.id,
+    ...homeData,
+  };
 };
 
 export const addRoom = async (homeId: string, name: string) => {
-  const roomRef = database().ref('rooms').push();
   const roomData = {
-    id: roomRef.key,
     name,
     homeId,
-    createdAt: new Date().toISOString(),
+    createdAt: firestore.FieldValue.serverTimestamp(),
   };
-  await roomRef.set(roomData);
-  return roomData;
+  const roomRef = await firestore().collection('rooms').add(roomData);
+  return {
+    id: roomRef.id,
+    ...roomData,
+  };
 };
 
 export const addDevice = async (
@@ -54,58 +56,70 @@ export const addDevice = async (
   type: 'light' | 'fan',
   esp8266Id: string
 ) => {
-  const deviceRef = database().ref('devices').push();
   const deviceData = {
-    id: deviceRef.key,
     name,
     type,
     isOn: false,
     roomId,
     homeId,
     esp8266Id,
-    createdAt: new Date().toISOString(),
+    createdAt: firestore.FieldValue.serverTimestamp(),
   };
-  await deviceRef.set(deviceData);
-  return deviceData;
+  const deviceRef = await firestore().collection('devices').add(deviceData);
+  return {
+    id: deviceRef.id,
+    ...deviceData,
+  };
 };
 
 export const toggleDevice = async (deviceId: string, isOn: boolean) => {
-  await database().ref(`devices/${deviceId}/isOn`).set(isOn);
+  await firestore().collection('devices').doc(deviceId).update({ isOn });
 };
 
 export const updateDeviceVoltage = async (deviceId: string, voltage: number) => {
-  await database().ref(`devices/${deviceId}/voltage`).set(voltage);
-  await database().ref(`voltage-logs/${deviceId}`).push({
+  const timestamp = firestore.FieldValue.serverTimestamp();
+  await firestore().collection('devices').doc(deviceId).update({ voltage });
+  await firestore().collection('voltage-logs').add({
+    deviceId,
     voltage,
-    timestamp: new Date().toISOString(),
+    timestamp,
   });
 };
 
 export const getHomes = async (userId: string) => {
-  const snapshot = await database()
-    .ref('homes')
-    .orderByChild('userId')
-    .equalTo(userId)
-    .once('value');
-  return Object.values(snapshot.val() || {});
+  const snapshot = await firestore()
+    .collection('homes')
+    .where('userId', '==', userId)
+    .get();
+  
+  return snapshot.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data()
+  }));
 };
 
 export const getRooms = async (homeId: string) => {
-  const snapshot = await database()
-    .ref('rooms')
-    .orderByChild('homeId')
-    .equalTo(homeId)
-    .once('value');
-  return Object.values(snapshot.val() || {});
+  const snapshot = await firestore()
+    .collection('rooms')
+    .where('homeId', '==', homeId)
+    .get();
+  
+  return snapshot.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data()
+  }));
 };
 
 export const getDevices = async (roomId: string) => {
-  const snapshot = await database()
-    .ref('devices')
-    .orderByChild('roomId')
-    .equalTo(roomId)
-    .once('value');
-  return Object.values(snapshot.val() || {});
+  const snapshot = await firestore()
+    .collection('devices')
+    .where('roomId', '==', roomId)
+    .get();
+  
+  return snapshot.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data()
+  }));
 };
 
 export const getVoltageHistory = async (
@@ -127,12 +141,13 @@ export const getVoltageHistory = async (
       break;
   }
 
-  const snapshot = await database()
-    .ref(`voltage-logs/${deviceId}`)
-    .orderByChild('timestamp')
-    .startAt(startDate.toISOString())
-    .endAt(now.toISOString())
-    .once('value');
+  const snapshot = await firestore()
+    .collection('voltage-logs')
+    .where('deviceId', '==', deviceId)
+    .where('timestamp', '>=', startDate)
+    .where('timestamp', '<=', now)
+    .orderBy('timestamp')
+    .get();
 
-  return Object.values(snapshot.val() || {});
+  return snapshot.docs.map(doc => doc.data());
 };
